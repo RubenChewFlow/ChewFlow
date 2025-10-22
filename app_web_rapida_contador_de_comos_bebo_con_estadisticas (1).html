@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Paradas: COMO / BEBO</title>
+  <style>
+    :root{--bg:#0f172a;--fg:#e5e7eb;--muted:#94a3b8;--ok:#16a34a;--warn:#f59e0b;--bad:#ef4444;--card:#111827}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,Segoe UI,Roboto,Inter,Arial,sans-serif}
+    header{position:sticky;top:0;z-index:10;background:rgba(15,23,42,.85);backdrop-filter:saturate(150%) blur(8px);border-bottom:1px solid #1f2937}
+    .wrap{max-width:900px;margin:auto;padding:12px}
+    h1{margin:.2rem 0;font-size:1.2rem}
+    .grid{display:grid;gap:12px}
+    .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+    .card{background:var(--card);border:1px solid #1f2937;border-radius:16px;padding:14px}
+    .buttons{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .btn{appearance:none;border:0;border-radius:18px;padding:22px 16px;font-size:24px;font-weight:900;cursor:pointer;color:#0b1220}
+    .btn.small{padding:10px 12px;font-size:14px;font-weight:700;border-radius:12px;color:var(--fg);background:#0b1220;border:1px solid #334155}
+    .btn-primary{background:#34d399}
+    .btn-secondary{background:#60a5fa}
+    .btn-danger{background:#fda4af;color:#0b1220}
+    .btn-ghost{background:#0b1220;color:var(--fg);border:1px solid #334155}
+    select,input{background:#0b1220;color:var(--fg);border:1px solid #334155;border-radius:12px;padding:10px 12px;font-size:14px}
+    .timer{font-variant-numeric:tabular-nums;font-size:32px;font-weight:900}
+    .dot{width:12px;height:12px;border-radius:50%}
+    .ok{background:var(--ok)} .bad{background:var(--bad)} .warn{background:var(--warn)}
+    table{width:100%;border-collapse:collapse}
+    th,td{border-bottom:1px solid #1f2937;padding:8px 6px;text-align:left;font-size:14px}
+    th{color:#cbd5e1;font-weight:700}
+    .muted{color:var(--muted)}
+    .footer{font-size:12px;color:#9ca3af;padding:18px 0;opacity:.9}
+    .badge{display:inline-block;background:#0b1220;border:1px solid #334155;border-radius:999px;padding:3px 10px;margin-right:6px;font-size:12px}
+    @media (max-width:520px){ .buttons{grid-template-columns:1fr 1fr} }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap row" style="justify-content:space-between">
+      <div>
+        <h1>Paradas: <span class="muted">COMO / BEBO</span></h1>
+        <div class="muted" id="todayLabel"></div>
+      </div>
+      <div class="row">
+        <button class="btn small" id="exportCsvBtn">Exportar CSV</button>
+        <button class="btn small" id="backupBtn">Copia (JSON)</button>
+        <label class="btn small" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+          Importar <input type="file" id="importFile" accept="application/json" style="display:none">
+        </label>
+        <button class="btn small" id="resetBtn" title="Borrar todos los datos">Reset</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap grid" style="padding-top:12px">
+    <!-- CONTROLES PRINCIPALES -->
+    <section class="card grid">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <div class="row">
+          <label>
+            <span class="muted" style="font-size:12px">Tipo de PARADA</span><br>
+            <select id="mealType">
+              <option>DESAYUNO</option>
+              <option selected>COMIDA</option>
+              <option>CENA</option>
+              <option>SNACK</option>
+            </select>
+          </label>
+          <label>
+            <span class="muted" style="font-size:12px">Vibración</span><br>
+            <select id="vibrateMode">
+              <option value="off" selected>Apagada</option>
+              <option value="over60">Vibra si > 60 s</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <div class="badge" id="sessionBadge">Sin sesión</div>
+          <div class="badge" id="lastEventBadge">—</div>
+        </div>
+      </div>
+
+      <div class="buttons">
+        <button class="btn btn-primary" id="btnComo">COMO</button>
+        <button class="btn btn-secondary" id="btnBebo">BEBO</button>
+      </div>
+
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <div class="row" style="gap:8px;align-items:center">
+          <button class="btn small btn-ghost" id="btnBack" title="Deshacer último trago">BACK</button>
+          <button class="btn small btn-danger" id="btnStop" title="Terminar la PARADA">STOP</button>
+        </div>
+        <div class="row" style="align-items:center;gap:10px">
+          <div id="paceDot" class="dot warn"></div>
+          <div class="timer" id="sinceTimer">—:—</div>
+          <div class="muted">desde el último TRAGO</div>
+        </div>
+      </div>
+      <div class="row muted" id="sessionInfo">0 tragos · 0:00</div>
+    </section>
+
+    <!-- FILTROS DE ANÁLISIS -->
+    <section class="card grid">
+      <div class="row" style="justify-content:space-between;align-items:flex-end">
+        <div class="row">
+          <label>
+            <span class="muted" style="font-size:12px">Desde</span><br>
+            <input type="date" id="fromDate">
+          </label>
+          <label>
+            <span class="muted" style="font-size:12px">Hasta</span><br>
+            <input type="date" id="toDate">
+          </label>
+          <label>
+            <span class="muted" style="font-size:12px">Tipos</span><br>
+            <select id="filterTypes" multiple size="4">
+              <option value="DESAYUNO" selected>DESAYUNO</option>
+              <option value="COMIDA" selected>COMIDA</option>
+              <option value="CENA" selected>CENA</option>
+              <option value="SNACK" selected>SNACK</option>
+            </select>
+          </label>
+          <label>
+            <span class="muted" style="font-size:12px">Días sueltos (dd/mm/yyyy, separa con comas)</span><br>
+            <input type="text" id="customDates" placeholder="10/10/2025, 13/10/2025">
+          </label>
+        </div>
+        <div class="row">
+          <button class="btn small" id="presetHoy">Hoy</button>
+          <button class="btn small" id="preset7">Últimos 7 días</button>
+          <button class="btn small" id="applyFilters">Aplicar</button>
+        </div>
+      </div>
+      <div id="statsSummary" class="muted"></div>
+      <div style="overflow:auto">
+        <table id="sessionsTable">
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Tipo</th>
+              <th>Inicio</th>
+              <th>Fin</th>
+              <th>Tragos</th>
+              <th>Media entre tragos</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="footer">Guardado local en este dispositivo (LocalStorage). Añade la página a tu pantalla de inicio para acceso 1‑tap.</div>
+  </main>
+
+<script>
+(function(){
+  const $ = s=>document.querySelector(s);
+  const storageKey = 'paradas_v2';
+
+  function pad(n){return String(n).padStart(2,'0')}
+  function fmtClock(ms){if(!isFinite(ms)||ms<0) return '0:00'; const s=Math.floor(ms/1000); const m=Math.floor(s/60); const r=s%60; return `${m}:${pad(r)}`}
+  function fmtTime(d){const dt=new Date(d); return `${pad(dt.getHours())}:${pad(dt.getMinutes())}`}
+  function fmtDateDMY(d){const dt=new Date(d); return `${pad(dt.getDate())}/${pad(dt.getMonth()+1)}/${dt.getFullYear()}`}
+
+  let db = loadDB();
+  let currentSessionId = db.currentSessionId || null;
+  let tickTimer = null;
+  let vibratedOver60 = false; // para no vibrar en bucle al cruzar 60s
+
+  function saveDB(){ localStorage.setItem(storageKey, JSON.stringify(db)) }
+  function loadDB(){ try{ return JSON.parse(localStorage.getItem(storageKey)) || {sessions:[], currentSessionId:null} }catch(e){ return {sessions:[], currentSessionId:null} } }
+
+  function getCurrentSession(){ return db.sessions.find(s=>s.id===currentSessionId) || null }
+
+  function startSession(type){
+    const id = 'S'+Date.now();
+    const s = {id, type, start: Date.now(), end: null, events: []};
+    db.sessions.push(s); currentSessionId = id; db.currentSessionId = id; saveDB(); updateBadges(); return s;
+  }
+
+  function endSession(){ const s=getCurrentSession(); if(!s) return; s.end = s.events.at(-1)?.t || Date.now(); currentSessionId=null; db.currentSessionId=null; saveDB(); updateBadges(); }
+
+  function ensureSession(){
+    const s = getCurrentSession();
+    const type = $('#mealType').value;
+    if(!s) { vibratedOver60=false; return startSession(type); }
+    const last = s.events.at(-1)?.t || s.start;
+    if(Date.now() - last > 10*60*1000){ endSession(); vibratedOver60=false; return startSession(type); }
+    s.type = type; saveDB(); return s;
+  }
+
+  function addEvent(kind){
+    let s = ensureSession();
+    s.events.push({t: Date.now(), kind});
+    s.end = null; // abierta
+    saveDB();
+    vibratedOver60=false; // resetea el aviso >60s
+    beep(kind);
+    updateLive();
+  }
+
+  function stopSession(){ endSession(); updateLive(); }
+
+  function back(){
+    let s = getCurrentSession();
+    if(s && s.events.length){ s.events.pop(); saveDB(); updateLive(); return; }
+    let lastS = db.sessions.slice().reverse().find(ss=>ss.events.length>0);
+    if(!lastS) return; lastS.events.pop(); saveDB(); updateLive();
+  }
+
+  function autoCloseIfIdle(){
+    const s = getCurrentSession(); if(!s) return;
+    const last = s.events.at(-1)?.t || s.start;
+    if(Date.now() - last > 10*60*1000){ endSession(); renderTables(); }
+  }
+
+  function beep(kind){
+    try{
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const o = ctx.createOscillator(); const g = ctx.createGain(); o.type='sine'; o.frequency.value = kind==='COMO'?660:520; o.connect(g); g.connect(ctx.destination); g.gain.setValueAtTime(0.05, ctx.currentTime); o.start(); o.stop(ctx.currentTime+0.08);
+    }catch(e){}
+  }
+
+  function vibrate(pattern){ try{ if(navigator.vibrate) navigator.vibrate(pattern) }catch(e){} }
+
+  function lastEvent(){
+    const all = db.sessions.flatMap(s=>s.events.map(e=>({...e, sessionId:s.id})));
+    return all.length? all[all.length-1] : null;
+  }
+
+  function timeSinceLast(){ const ev = lastEvent(); return ev? (Date.now()-ev.t) : NaN }
+
+  function updateTimerUI(){
+    const ms = timeSinceLast();
+    const el = $('#sinceTimer');
+    const dot = $('#paceDot');
+    if(!isFinite(ms)){ el.textContent='—:—'; dot.className='dot warn'; return; }
+    el.textContent = fmtClock(ms);
+    if(ms < 60*1000) { dot.className='dot bad'; }
+    else { dot.className='dot ok'; }
+
+    // Vibración opcional si >60s desde el último trago
+    const mode = $('#vibrateMode').value;
+    if(mode==='over60' && isFinite(ms)){
+      if(ms >= 60*1000 && !vibratedOver60){ vibrate([120]); vibratedOver60=true; }
+      // recordatorio cada 15s adicionales si sigues parado
+      if(vibratedOver60 && Math.floor(ms/1000)%15===0){ vibrate([60]); }
+    }
+  }
+
+  function updateBadges(){
+    const s = getCurrentSession();
+    $('#sessionBadge').textContent = s? `En sesión: ${s.type}` : 'Sin sesión';
+    const sLast = s?.events.at(-1);
+    $('#lastEventBadge').textContent = sLast? `${sLast.kind} · ${fmtTime(sLast.t)}` : '—';
+  }
+
+  function updateSessionInfo(){
+    const s = getCurrentSession();
+    if(!s){ $('#sessionInfo').textContent = '0 tragos · 0:00'; return }
+    const evs = s.events;
+    const count = evs.length;
+    let avgMs = 0;
+    if(count>1){ let sum=0; for(let i=1;i<count;i++) sum += evs[i].t-evs[i-1].t; avgMs = sum/(count-1); }
+    $('#sessionInfo').textContent = `${count} tragos · media ${count>1? fmtClock(avgMs): '—'}`;
+  }
+
+  function setTodayLabel(){
+    const d = new Date();
+    $('#todayLabel').textContent = `${d.toLocaleDateString('es-ES', {weekday:'long'})}, ${fmtDateDMY(d)}`
+  }
+
+  function parseCustomDates(){
+    const raw = ($('#customDates').value||'').trim(); if(!raw) return null;
+    const parts = raw.split(',').map(x=>x.trim()).filter(Boolean);
+    const set = new Set();
+    for(const p of parts){
+      const chunks = p.split('/');
+      if(chunks.length!==3) continue;
+      const dd = parseInt(chunks[0],10); const mm = parseInt(chunks[1],10); const yyyy = parseInt(chunks[2],10);
+      if(!dd||!mm||!yyyy) continue;
+      const d = new Date(yyyy, mm-1, dd); d.setHours(0,0,0,0); set.add(d.getTime());
+    }
+    return set.size? set : null;
+  }
+
+  function withinDayRange(d, from, to){
+    const x = new Date(d); x.setHours(0,0,0,0);
+    if(from){ const f = new Date(from); f.setHours(0,0,0,0); if(x < f) return false; }
+    if(to){ const t = new Date(to); t.setHours(0,0,0,0); if(x > t) return false; }
+    return true;
+  }
+
+  function sessionStats(s){
+    const n = s.events.length; if(n===0) return {count:0, avgMs:NaN};
+    if(n===1) return {count:1, avgMs:NaN};
+    let sum=0; for(let i=1;i<n;i++) sum += s.events[i].t - s.events[i-1].t; return {count:n, avgMs: sum/(n-1)}
+  }
+
+  function renderTables(){
+    const tbody = document.querySelector('#sessionsTable tbody'); tbody.innerHTML='';
+    const types = Array.from(document.querySelectorAll('#filterTypes option:checked')).map(o=>o.value);
+    const from = $('#fromDate').value || null; const to = $('#toDate').value || null;
+    const customSet = parseCustomDates();
+
+    autoCloseIfIdle();
+
+    const filtered = db.sessions.filter(s=>{
+      if(!s.events.length) return false;
+      if(!types.includes(s.type)) return false;
+      const inRange = withinDayRange(s.start, from, to);
+      if(customSet){ const day = new Date(s.start); day.setHours(0,0,0,0); return customSet.has(day.getTime()) && types.includes(s.type); }
+      return inRange;
+    }).sort((a,b)=>a.start-b.start);
+
+    for(const s of filtered){
+      const {count, avgMs} = sessionStats(s);
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${fmtDateDMY(s.start)}</td>
+        <td>${s.type}</td>
+        <td>${fmtTime(s.start)}</td>
+        <td>${fmtTime(s.end || s.events.at(-1)?.t || s.start)}</td>
+        <td>${count}</td>
+        <td>${isFinite(avgMs)? fmtClock(avgMs): '—'}</td>`;
+      tbody.appendChild(tr);
+    }
+
+    const byDay = new Map();
+    for(const s of filtered){
+      const key = new Date(new Date(s.start).toDateString()).getTime();
+      const stats = byDay.get(key) || {tragos:0, countIntervals:0, sumIntervalsMs:0};
+      stats.tragos += s.events.length;
+      for(let i=1;i<s.events.length;i++){ stats.countIntervals++; stats.sumIntervalsMs += (s.events[i].t - s.events[i-1].t) }
+      byDay.set(key, stats);
+    }
+    const days = [...byDay.keys()].length || 0;
+    let totalTragos = 0, totalIntervals=0, sumIntervals=0;
+    for(const v of byDay.values()){ totalTragos += v.tragos; totalIntervals += v.countIntervals; sumIntervals += v.sumIntervalsMs }
+    const mediaTragosDia = days? (totalTragos/days): 0;
+    const mediaIntervaloDias = totalIntervals? (sumIntervals/totalIntervals): NaN;
+
+    document.querySelector('#statsSummary').innerHTML = `
+      <div class="row">
+        <div class="badge">Sesiones: ${filtered.length}</div>
+        <div class="badge">Días: ${days}</div>
+        <div class="badge">Tragos totales: ${totalTragos}</div>
+        <div class="badge">Media tragos/día: ${mediaTragosDia.toFixed(1)}</div>
+        <div class="badge">Media intervalo (global): ${isFinite(mediaIntervaloDias)? fmtClock(mediaIntervaloDias): '—'}</div>
+      </div>`;
+  }
+
+  function exportCsv(){
+    const rows = [["fecha","tipo","inicio","fin","n_tragos","media_seg","eventos"]];
+    for(const s of db.sessions){
+      if(!s.events.length) continue;
+      const {count, avgMs} = sessionStats(s);
+      const eventos = s.events.map(e=>`${e.kind}@${new Date(e.t).toISOString()}`).join('|');
+      rows.push([fmtDateDMY(s.start), s.type, new Date(s.start).toISOString(), new Date(s.end||s.events.at(-1).t).toISOString(), String(count), isFinite(avgMs)? (avgMs/1000).toFixed(1) : '', eventos]);
+    }
+    const csv = rows.map(r=>r.map(x=>`"${String(x).replace(/"/g,'""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `paradas_${new Date().toISOString().slice(0,10)}.csv`; a.click();
+  }
+
+  function backup(){
+    const blob = new Blob([JSON.stringify(db)], {type:'application/json'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `paradas_backup_${Date.now()}.json`; a.click();
+  }
+  function importBackup(file){
+    const reader = new FileReader();
+    reader.onload = () => { try{ const incoming = JSON.parse(reader.result); if(incoming && incoming.sessions){ db = incoming; currentSessionId = db.currentSessionId || null; saveDB(); updateLive(); alert('Importado correctamente.'); } }catch(e){ alert('Archivo no válido'); } };
+    reader.readAsText(file);
+  }
+  function resetAll(){ if(confirm('¿Borrar todos los datos?')){ db={sessions:[], currentSessionId:null}; currentSessionId=null; saveDB(); updateLive(); } }
+
+  function setPresetToday(){
+    const d = new Date(); const iso = d.toISOString().slice(0,10); document.querySelector('#fromDate').value = iso; document.querySelector('#toDate').value = iso; renderTables();
+  }
+  function setPreset7(){
+    const d = new Date(); const to = d.toISOString().slice(0,10); d.setDate(d.getDate()-6); const from = d.toISOString().slice(0,10); document.querySelector('#fromDate').value = from; document.querySelector('#toDate').value = to; renderTables();
+  }
+
+  document.querySelector('#btnComo').addEventListener('click', ()=>addEvent('COMO'));
+  document.querySelector('#btnBebo').addEventListener('click', ()=>addEvent('BEBO'));
+  document.querySelector('#btnBack').addEventListener('click', back);
+  document.querySelector('#btnStop').addEventListener('click', stopSession);
+  document.querySelector('#applyFilters').addEventListener('click', renderTables);
+  document.querySelector('#presetHoy').addEventListener('click', setPresetToday);
+  document.querySelector('#preset7').addEventListener('click', setPreset7);
+  document.querySelector('#exportCsvBtn').addEventListener('click', exportCsv);
+  document.querySelector('#backupBtn').addEventListener('click', backup);
+  document.querySelector('#importFile').addEventListener('change', (e)=>{ if(e.target.files?.[0]) importBackup(e.target.files[0]) });
+  document.querySelector('#resetBtn').addEventListener('click', resetAll);
+
+  function updateBadges(){
+    const s = getCurrentSession();
+    document.querySelector('#sessionBadge').textContent = s? `En sesión: ${s.type}` : 'Sin sesión';
+    const sLast = s?.events.at(-1);
+    document.querySelector('#lastEventBadge').textContent = sLast? `${sLast.kind} · ${fmtTime(sLast.t)}` : '—';
+  }
+  function updateSessionInfo(){
+    const s = getCurrentSession();
+    if(!s){ document.querySelector('#sessionInfo').textContent = '0 tragos · 0:00'; return }
+    const evs = s.events;
+    const count = evs.length;
+    let avgMs = 0;
+    if(count>1){ let sum=0; for(let i=1;i<count;i++) sum += evs[i].t-evs[i-1].t; avgMs = sum/(count-1); }
+    document.querySelector('#sessionInfo').textContent = `${count} tragos · media ${count>1? fmtClock(avgMs): '—'}`;
+  }
+  function updateTimerUI(){
+    const ms = timeSinceLast();
+    const el = document.querySelector('#sinceTimer');
+    const dot = document.querySelector('#paceDot');
+    if(!isFinite(ms)){ el.textContent='—:—'; dot.className='dot warn'; return; }
+    el.textContent = fmtClock(ms);
+    if(ms < 60*1000) { dot.className='dot bad'; }
+    else { dot.className='dot ok'; }
+    const mode = document.querySelector('#vibrateMode').value;
+    if(mode==='over60' && isFinite(ms)){
+      if(ms >= 60*1000 && !vibratedOver60){ vibrate([120]); vibratedOver60=true; }
+      if(vibratedOver60 && Math.floor(ms/1000)%15===0){ vibrate([60]); }
+    }
+  }
+  function timeSinceLast(){ const ev = lastEvent(); return ev? (Date.now()-ev.t) : NaN }
+
+  function lastEvent(){
+    const all = db.sessions.flatMap(s=>s.events.map(e=>({...e, sessionId:s.id})));
+    return all.length? all[all.length-1] : null;
+  }
+
+  function renderTables(){
+    const tbody = document.querySelector('#sessionsTable tbody'); tbody.innerHTML='';
+    const types = Array.from(document.querySelectorAll('#filterTypes option:checked')).map(o=>o.value);
+    const from = document.querySelector('#fromDate').value || null; const to = document.querySelector('#toDate').value || null;
+    const customSet = parseCustomDates();
+
+    autoCloseIfIdle();
+
+    const filtered = db.sessions.filter(s=>{
+      if(!s.events.length) return false;
+      if(!types.includes(s.type)) return false;
+      const inRange = withinDayRange(s.start, from, to);
+      if(customSet){ const day = new Date(s.start); day.setHours(0,0,0,0); return customSet.has(day.getTime()) && types.includes(s.type); }
+      return inRange;
+    }).sort((a,b)=>a.start-b.start);
+
+    for(const s of filtered){
+      const n = s.events.length;
+      let avgMs = NaN; if(n>1){ let sum=0; for(let i=1;i<n;i++) sum += s.events[i].t - s.events[i-1].t; avgMs = sum/(n-1) }
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${fmtDateDMY(s.start)}</td>
+        <td>${s.type}</td>
+        <td>${fmtTime(s.start)}</td>
+        <td>${fmtTime(s.end || s.events.at(-1)?.t || s.start)}</td>
+        <td>${n}</td>
+        <td>${isFinite(avgMs)? fmtClock(avgMs): '—'}</td>`;
+      tbody.appendChild(tr);
+    }
+
+    const byDay = new Map();
+    for(const s of filtered){
+      const key = new Date(new Date(s.start).toDateString()).getTime();
+      const stats = byDay.get(key) || {tragos:0, countIntervals:0, sumIntervalsMs:0};
+      stats.tragos += s.events.length;
+      for(let i=1;i<s.events.length;i++){ stats.countIntervals++; stats.sumIntervalsMs += (s.events[i].t - s.events[i-1].t) }
+      byDay.set(key, stats);
+    }
+    const days = [...byDay.keys()].length || 0;
+    let totalTragos = 0, totalIntervals=0, sumIntervals=0;
+    for(const v of byDay.values()){ totalTragos += v.tragos; totalIntervals += v.countIntervals; sumIntervals += v.sumIntervalsMs }
+    const mediaTragosDia = days? (totalTragos/days): 0;
+    const mediaIntervaloDias = totalIntervals? (sumIntervals/totalIntervals): NaN;
+
+    document.querySelector('#statsSummary').innerHTML = `
+      <div class="row">
+        <div class="badge">Sesiones: ${filtered.length}</div>
+        <div class="badge">Días: ${days}</div>
+        <div class="badge">Tragos totales: ${totalTragos}</div>
+        <div class="badge">Media tragos/día: ${mediaTragosDia.toFixed(1)}</div>
+        <div class="badge">Media intervalo (global): ${isFinite(mediaIntervaloDias)? fmtClock(mediaIntervaloDias): '—'}</div>
+      </div>`;
+  }
+
+  function exportCsv(){
+    const rows = [["fecha","tipo","inicio","fin","n_tragos","media_seg","eventos"]];
+    for(const s of db.sessions){
+      if(!s.events.length) continue;
+      const n = s.events.length;
+      let avgMs = NaN; if(n>1){ let sum=0; for(let i=1;i<n;i++) sum += s.events[i].t - s.events[i-1].t; avgMs = sum/(n-1) }
+      const eventos = s.events.map(e=>`${e.kind}@${new Date(e.t).toISOString()}`).join('|');
+      rows.push([fmtDateDMY(s.start), s.type, new Date(s.start).toISOString(), new Date(s.end||s.events.at(-1).t).toISOString(), String(n), isFinite(avgMs)? (avgMs/1000).toFixed(1) : '', eventos]);
+    }
+    const csv = rows.map(r=>r.map(x=>`"${String(x).replace(/"/g,'""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `paradas_${new Date().toISOString().slice(0,10)}.csv`; a.click();
+  }
+
+  function backup(){
+    const blob = new Blob([JSON.stringify(db)], {type:'application/json'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `paradas_backup_${Date.now()}.json`; a.click();
+  }
+  function importBackup(file){
+    const reader = new FileReader();
+    reader.onload = () => { try{ const incoming = JSON.parse(reader.result); if(incoming && incoming.sessions){ db = incoming; currentSessionId = db.currentSessionId || null; saveDB(); updateLive(); alert('Importado correctamente.'); } }catch(e){ alert('Archivo no válido'); } };
+    reader.readAsText(file);
+  }
+  function resetAll(){ if(confirm('¿Borrar todos los datos?')){ db={sessions:[], currentSessionId:null}; currentSessionId=null; saveDB(); updateLive(); } }
+
+  function updateLive(){ updateBadges(); updateTimerUI(); updateSessionInfo(); renderTables(); }
+
+  (function init(){
+    const d = new Date();
+    document.querySelector('#todayLabel').textContent = `${d.toLocaleDateString('es-ES', {weekday:'long'})}, ${fmtDateDMY(d)}`;
+    const iso = d.toISOString().slice(0,10); document.querySelector('#fromDate').value = iso; document.querySelector('#toDate').value = iso;
+    renderTables(); updateBadges(); updateSessionInfo(); updateTimerUI();
+    if(tickTimer) clearInterval(tickTimer); tickTimer = setInterval(()=>{ updateTimerUI(); autoCloseIfIdle(); }, 1000);
+  })();
+})();
+</script>
+</body>
+</html>
